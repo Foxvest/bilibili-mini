@@ -87,6 +87,10 @@ body {
   background: #f25d8e;
   box-sizing: border-box;
   line-height: 36px;
+  /* 显式高度：顶栏内所有子元素（按钮组/拖拽区/倍速菜单）都是绝对定位，
+     没有内容撑起高度；缺了这条顶栏会塌成 0 高，粉色背景画不出来，
+     顶栏区域变成透明、只剩按钮浮在上面 */
+  height: 36px;
   padding: 0 1em;
   position: absolute;
   top: -36px;
