@@ -59,6 +59,16 @@ window.addEventListener('DOMContentLoaded', function() {
     document.head.appendChild(hideStyle);
     document.documentElement.classList.add('bilimini-player-pending');
 
+    // 隐藏B站页面自带的白色固定页头（bili-header__bar，64px高）
+    // 网页全屏模式下播放器会盖住它，但退出全屏/播放器重建后它会重新露出来，
+    // 用户会误以为是程序的顶栏没隐藏「变成白色」；藏起来一劳永逸。
+    // 同时把页面底色改成黑色：窗口比例与视频不一致时，遮幅区域显示为黑色
+    // （B站默认页面底色是浅灰 rgb(241,242,243)，透出来发白）
+    const pageStyle = document.createElement('style');
+    pageStyle.textContent = '[class*="bili-header"] { display: none !important; }' +
+                            'body { background: #000 !important; }';
+    document.head.appendChild(pageStyle);
+
     // 读取视频真实宽高比并上报；metadata 还没加载好时等 loadedmetadata
     // 定义在 revealPlayer 之前，避免 const 的暂时性死区问题
     let ratioReported = false;
