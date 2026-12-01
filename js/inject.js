@@ -323,11 +323,14 @@ window.addEventListener('DOMContentLoaded', function() {
           // 桌面端没有对应程序，会弹出 Windows 的「获取打开此链接的应用」对话框
           node.removeAttribute('schema');
           // m-open-app 是带 shadow DOM 的自定义元素，点击行为依赖其内部实现，
-          // 克隆出来的节点不会自动响应，所以这里自己接管点击跳转
+          // 克隆出来的节点不会自动响应，所以这里自己接管点击跳转。
+          // 注意不能用 window.location.href 直接跳：那会触发 webview 的 will-navigate，
+          // 宿主会把它当成一条新的主导航写进历史栈，导致「后退」时栈结构错乱、
+          // 退回首页而不是收藏夹所在的空间页。改为发 IPC 让宿主走统一的 _history.go 路由
           node.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            window.location.href = videoHref;
+            ipc.sendToHost('open-video', videoHref);
           }, true);
           setCover(node, media.cover);
           const duration = node.querySelector('.duration');

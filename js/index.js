@@ -198,28 +198,36 @@ var _history = {
 };
 
 function getPartOfVideo(vid) {
-  utils.ajax.get(videoUrlPrefix + vid, (res = '') => {
-    // 分 P 信息存储在 window.__INITIAL_STATE__= 中 根据 object 类型的特性最后一个 } 后面不会有 , ] } 使用正则匹配
-    const match = res.match(/window\.__INITIAL_STATE__\s*=\s*(\{.*?\})[^,\]\}]/m)
-    if (!match[1]) {
-      utils.log('获取番剧分p数据失败', res);
-      return false;
-    }
-    const json = JSON.parse(match[1]);
-    let parts;
+  // 用官方 pagelist 接口拿分P，不再解析网页 HTML 里的 __INITIAL_STATE__。
+  // 原实现依赖正则匹配页面内联 JSON，B 站改版后格式变化导致匹配失败（分P无法识别、
+  // 右上角 P 按钮不可点）。接口返回结构化 JSON，稳定得多。
+  const bvid = vid.replace(/^av(\d+)$/i, '$1');
+  utils.ajax.get(`https://api.bilibili.com/x/player/pagelist?bvid=${encodeURIComponent(bvid)}`, (res = '') => {
+    let json;
     try {
-      parts = json.videoData.pages;
+      json = JSON.parse(res);
     } catch(err) {
-      utils.log(`解析视频分p失败：${err}`, json);
+      utils.log(`解析分P接口返回失败：${err}`, res);
+      ipc.send('update-part', null);
+      v.disablePartButton = true;
       return false;
     }
-    utils.log(`获取视频 ${vid} 的分P数据成功`);
+    if( json.code !== 0 || !Array.isArray(json.data) ) {
+      utils.log(`获取分P失败：code=${json.code} msg=${json.message}`);
+      ipc.send('update-part', null);
+      v.disablePartButton = true;
+      return false;
+    }
+    const parts = json.data;
+    utils.log(`获取视频 ${vid} 的分P数据成功，共 ${parts.length} P`);
     if( parts.length ) {
       ipc.send('update-part', parts.map(p => p.part));
-      // 有超过1p时自动开启分p窗口
       if( parts.length > 1 ) {
         ipc.send('show-select-part-window');
         v.disablePartButton = false;
+      } else {
+        // 只有 1P 不算分P，按钮保持禁用
+        v.disablePartButton = true;
       }
     } else {
       ipc.send('update-part', null);
@@ -624,6 +632,15 @@ function initActionOnPlayerReady() {
       if( typeof rate === 'number' && rate > 0 && !v.disableSpeedButton ) {
         v.currentSpeed = rate;
         utils.log(`倍速：B站播放器侧改为 ${v.fmtSpeed(rate)}`);
+      }
+    } else if( e.channel === 'open-video' ) {
+      // 注入脚本里克隆的收藏夹视频卡片，点击后由宿主统一走路由。
+      // 直接让页面 location.href 跳转会触发 will-navigate，
+      // 那条路径会往历史栈里多写一条，导致后退时退回首页而不是收藏夹
+      const url = e.args && e.args[0];
+      if( url ) {
+        utils.log(`收藏夹视频点击：${url}`);
+        _history.go(url);
       }
     } else if( e.channel === 'video-ratio' ) {
       const info = e.args && e.args[0];
