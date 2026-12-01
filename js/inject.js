@@ -469,6 +469,10 @@ window.addEventListener('DOMContentLoaded', function() {
           favTabOn = true;
           setOn(true);
         }
+        // 关键：在发请求前先把列表清空成「加载中」。
+        // 否则请求返回前的这段时间里，列表里还是「视频」tab 的原有卡片，
+        // 用户手快点到下面就会误触视频卡片跳到播放页（表现为「点几次才能进收藏夹」）
+        setLoading('加载中…');
         showFolders();
       };
 
@@ -478,7 +482,10 @@ window.addEventListener('DOMContentLoaded', function() {
         setOn(false);
         // 恢复原来选中项的高亮
         originalOn.forEach(s => s.classList.add('on'));
-        listNode.innerHTML = listBackup;
+        // 不用 innerHTML 回填备份：备份里是 B 站原始的 m-open-app 卡片
+        // （带 schema="bilibili://..."），回填后这些卡片会重新走 B 站的 App 唤起逻辑，
+        // 点击时可能跳转或弹窗。B 站自己的 tab 点击会重新渲染列表，这里只需清空占位
+        listNode.innerHTML = '';
       };
 
       tab.addEventListener('click', showFav);

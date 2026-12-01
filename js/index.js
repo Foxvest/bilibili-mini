@@ -796,36 +796,46 @@ function initActionOnBossButtonPressed() {
 
 // windows下frameless window没法正确检测到mouseout事件，只能根据光标位置做个dirtyCheck了
 function initMouseStateDirtyCheck() {
-  // 统一改为由js判断，一旦鼠标进入主窗口的上较近才显示topbar
+  // 侧栏从窗口左侧向外伸出：鼠标进入左边缘感应区时让主进程把窗口向左加宽 38px，
+  // 网页内容在屏幕上的位置保持不变；移开后窗口还原，侧栏随之移出视区。
   var getMousePosition = remote.screen.getCursorScreenPoint,
-    mw = remote.getCurrentWindow(), 
+    mw = remote.getCurrentWindow(),
     lastStatus = 'OUT';
+
+  const setSidebar = (show) => {
+    if( show ) {
+      ipc.send('sidebar-extend', true);
+      document.body.classList.add('sidebar-open');
+    } else {
+      ipc.send('sidebar-extend', false);
+      document.body.classList.remove('sidebar-open');
+      // 侧栏收起时关掉倍速菜单，避免菜单悬空
+      if( v && v.speedMenuShow ) v.speedMenuShow = false;
+    }
+  };
+
   setInterval(function() {
     let mousePos = getMousePosition(),
       windowPos = mw.getPosition(),
       windowSize = mw.getSize();
-    // 在窗口最右边留出滚动条的宽度，用户操作滚动条时不会触发showTopbar；
-    // 但是如果showTopbar已经触发，即用户已经在操作工具栏了，那么就暂时屏蔽这个规则
-    function getTriggerAreaWidth() {
-      return lastStatus == 'IN' ? 0 : 16;
-    }
-    // 如果topbar已经下来了，就主动把触发区域变高一点，防止鼠标稍微向下滑动就触发收起
-    function getTriggerAreaHeight() {
-      let h = 0.1 * windowSize[1],
-          minHeight = lastStatus == 'IN' ? 120 : 36; 
-      return h > minHeight ? h : minHeight;
-    }
-    if( (mousePos.x > windowPos[0]) && (mousePos.x < windowPos[0] + windowSize[0] - getTriggerAreaWidth()) &&
-        (mousePos.y > windowPos[1]) && (mousePos.y < windowPos[1] + getTriggerAreaHeight()) ) {
-      if( lastStatus == 'OUT' ) {
-        wrapper.classList.add('showTopBar');
+
+    // 感应区宽度：收起时窗口左边缘 6px；展开后放宽到侧栏宽度 + 余量，
+    // 这样鼠标停在侧栏按钮上不会因为轻微抖动就收回去
+    const triggerWidth = lastStatus === 'IN' ? 44 : 6;
+
+    const insideX = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + triggerWidth;
+    const insideY = mousePos.y > windowPos[1] && mousePos.y < windowPos[1] + windowSize[1];
+
+    if( insideX && insideY ) {
+      if( lastStatus === 'OUT' ) {
         lastStatus = 'IN';
+        setSidebar(true);
       }
-    } else if( lastStatus == 'IN' ) {
+    } else if( lastStatus === 'IN' ) {
       lastStatus = 'OUT';
-      wrapper.classList.remove('showTopBar');
+      setSidebar(false);
     }
-  }, 200);
+  }, 120);
 }
 
 // 外链

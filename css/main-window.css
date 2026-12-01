@@ -11,14 +11,22 @@ body {
 #wrapper {
   transition: all .2s ease;
   height: 100%;
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
   top: 0;
 }
-#wrapper.showTopBar {
-  /* transform: translate3d(0, 36px, 0); */
-  /* 不能用transform来做这个动画效果..貌似translate3d不会触发reflow，造成topBar的里的dragzone的
-      -webkit-app-region: drag; 没有生效 */
-  top: 36px;
+/* 侧栏伸出时，网页整体右移 38px 让出侧栏位置。
+   收起时窗口本身只有网页宽度，offset 归零，网页铺满窗口。 */
+body.sidebar-open #wrapper {
+  left: 38px;
+}
+/* 侧栏只在伸出时可见（收起时窗口边界已经把它裁掉了，这里再加一道保险） */
+#sidebar {
+  display: none;
+}
+body.sidebar-open #sidebar {
+  display: block;
 }
 #wrapper.showAbout {
   top: 211px !important;
@@ -82,34 +90,93 @@ body {
   top: 0;
   transform: scale3d(1, 1, 1);
 }
-/* topbar*/
-#topbar {
+/* 左侧栏
+   窗口向左伸出 38px 时，这块区域就是侧栏；收起时窗口缩回，侧栏随之移出可视区。
+   网页内容始终在窗口右侧，位置不受侧栏影响。 */
+#sidebar {
   background: #f25d8e;
   box-sizing: border-box;
-  line-height: 36px;
-  /* 显式高度：顶栏内所有子元素（按钮组/拖拽区/倍速菜单）都是绝对定位，
-     没有内容撑起高度；缺了这条顶栏会塌成 0 高，粉色背景画不出来，
-     顶栏区域变成透明、只剩按钮浮在上面 */
-  height: 36px;
-  padding: 0 1em;
-  position: absolute;
-  top: -36px;
   left: 0;
+  padding: 6px 0;
+  position: fixed;
+  top: 0;
+  height: 100%;
+  width: 38px;
+  z-index: 11;
+  -webkit-app-region: drag;
+}
+#sidebar-inner {
+  -webkit-app-region: no-drag;
+  text-align: center;
+}
+/* 竖排按钮：每个占一行，居中 */
+#sidebar-inner .top-btn {
+  display: block;
+  margin: 0 auto 6px;
+}
+#sidebar-inner #app-speed {
+  border-radius: 8px;
+  display: inline-block;
+  font-size: 10px;
+  line-height: 15px;
+  padding: 0 4px;
+}
+/* 分隔线 */
+.sidebar-sep {
+  background: rgba(255, 255, 255, .35);
+  height: 1px;
+  margin: 6px auto;
+  width: 20px;
+}
+/* 左边缘感应区：透明细条，鼠标进入时让窗口左伸 */
+#sidebar-trigger {
+  height: 100%;
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 5px;
+  z-index: 10;
+}
+/* 倍速菜单：从侧栏右侧展开 */
+#speed-menu {
+  background: #f25d8e;
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
+  display: none;
+  left: 40px;
+  padding: 4px 0;
+  position: absolute;
+  top: 120px;
+  width: 72px;
+  z-index: 12;
+  -webkit-app-region: no-drag;
+}
+#speed-menu.active {
+  display: block;
+}
+.speed-item {
+  color: #fb93ab;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 26px;
+  text-align: center;
+}
+.speed-item:hover {
+  background: #fb93ab;
+  color: #fff;
+}
+.speed-item.on {
+  color: #fff;
+  font-weight: bold;
+}
+/* 网页铺满 wrapper */
+#wv {
   width: 100%;
-  z-index: 9;
+  height: 100%;
 }
-body.win .showAbout #topbar {
-  top: -37px;
-}
-#icon-bar-left {
-  position: absolute;
-  top: -1px;
-  left: 10px;
-}
-#icon-bar-right {
-  position: absolute;
-  top: -1px;
-  right: 10px;
+/* 旧的顶部拖拽条已废弃，窗口拖动由侧栏承担 */
+#dragzone {
+  display: none;
 }
 .top-btn {
   background: #fb93ab;
@@ -190,56 +257,6 @@ body.win .showAbout #topbar {
   font-size: 10px;
   line-height: 15px;
   padding: 0 5px;
-}
-/* 倍速下拉菜单：展开时悬浮在 webview 之上，右缘对准倍速按钮 */
-#speed-menu {
-  background: #f25d8e;
-  border-radius: 4px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
-  display: none;
-  padding: 4px 0;
-  position: absolute;
-  right: 86px;
-  top: 36px;
-  width: 78px;
-  z-index: 12;
-}
-#speed-menu.active {
-  display: block;
-}
-.speed-item {
-  color: #fb93ab;
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 26px;
-  text-align: center;
-}
-.speed-item:hover {
-  background: #fb93ab;
-  color: #fff;
-}
-.speed-item.on {
-  color: #fff;
-  font-weight: bold;
-}
-/* 窗口拖拽区：绝对定位、左右避开两侧按钮组，
-   任何窗口宽度下都不会盖住按钮（旧版 50% 居中方案在窄窗口会盖住倍速/弹幕/P）；
-   文字隐藏（用户要求），仅保留拖拽能力 */
-#dragzone {
-  -webkit-user-select: none;
-  -webkit-app-region: drag;
-  position: absolute;
-  left: 82px;
-  right: 164px;
-  top: 0;
-  height: 36px;
-  margin: 0;
-  color: transparent;
-  cursor: move;
-  text-align: center;
-  line-height: 36px;
-  overflow: hidden;
-  font-size: 0;
 }
 /* webview */
 #wv {

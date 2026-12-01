@@ -77,6 +77,9 @@ process.on('unhandledRejection', (reason) => {
 // Keep a global reference of the window object, if you don't, the window will
 // be closed automatically hen the JavaScript object is garbage collected.
 var mainWindow = null, mainWindowIsClosed = null;
+// 侧栏展开状态与「不含侧栏的基准边界」，供 sidebar-extend 使用
+var sidebarExtended = false;
+var baseContentBounds = null;
 function openMainWindow() {
   utils.log('主窗口：开始创建');
   if( mainWindow ) {
@@ -265,12 +268,93 @@ function initActionOnMessage() {
       mainWindow.restore();
     }
     utils.log(`主进程：设置窗口 content=${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}`);
+    // 侧栏展开期间程序又要改窗口尺寸：先按「不含侧栏」换算回基准，再同步展开态
+    if( sidebarExtended ) {
+      mainWindow.setContentBounds({
+        x: Math.round(bounds.x) - 38,
+        y: Math.round(bounds.y),
+        width: Math.round(bounds.width) + 38,
+        height: Math.round(bounds.height)
+      });
+      baseContentBounds = {
+        x: Math.round(bounds.x),
+        y: Math.round(bounds.y),
+        width: Math.round(bounds.width),
+        height: Math.round(bounds.height)
+      };
+      return;
+    }
+    baseContentBounds = {
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: Math.round(bounds.width),
+      height: Math.round(bounds.height)
+    };
     mainWindow.setContentBounds({
       x: Math.round(bounds.x),
       y: Math.round(bounds.y),
       width: Math.round(bounds.width),
       height: Math.round(bounds.height)
     });
+  });
+  // 侧栏从窗口左侧向外伸出：窗口整体向左加宽，网页内容在屏幕上的位置保持不变。
+  // 主进程记录「不含侧栏的基准边界」，展开时向左扩，收起时还原，避免反复累加误差
+  ipc.on('sidebar-extend', (ev, extend) => {
+    if( !mainWindow || mainWindow.isDestroyed() ) return;
+    if( mainWindow.isMinimized() ) {
+      try { mainWindow.restore(); } catch(e) {}
+    }
+    const SIDEBAR_W = 38;
+
+    // 读取「可信的」窗口边界。
+    // 窗口最小化（含 Electron 误报的最小化状态）时 getContentBounds 会返回
+    // {-21334,-21334,0,0} 这种占位值，拿它当基准会把窗口设成 0×0 导致窗口消失。
+    // getNormalBounds 在最小化时仍返回还原后的真实边界，优先用它。
+    const readBounds = () => {
+      const c = mainWindow.getContentBounds();
+      const validC = c.width > 0 && c.height > 0 && c.x > -10000 && c.y > -10000;
+      if( validC ) return c;
+      const n = mainWindow.getNormalBounds();
+      const validN = n.width > 0 && n.height > 0 && n.x > -10000 && n.y > -10000;
+      return validN ? n : null;
+    };
+
+    if( extend ) {
+      if( sidebarExtended ) return;
+      const b = readBounds();
+      if( !b ) {
+        utils.log('侧栏：无法获取有效窗口边界，跳过伸展');
+        return;
+      }
+      baseContentBounds = { x: b.x, y: b.y, width: b.width, height: b.height };
+      mainWindow.setContentBounds({
+        x: b.x - SIDEBAR_W,
+        y: b.y,
+        width: b.width + SIDEBAR_W,
+        height: b.height
+      });
+      sidebarExtended = true;
+      utils.log(`侧栏：展开，窗口左扩 ${SIDEBAR_W}px`);
+    } else {
+      if( !sidebarExtended ) return;
+      const cur = readBounds();
+      if( !cur ) {
+        utils.log('侧栏：无法获取有效窗口边界，跳过还原');
+        sidebarExtended = false;
+        return;
+      }
+      const width = (cur.width > SIDEBAR_W ? cur.width - SIDEBAR_W : (baseContentBounds ? baseContentBounds.width : cur.width));
+      const newX = cur.x + SIDEBAR_W;
+      mainWindow.setContentBounds({
+        x: newX,
+        y: cur.y,
+        width: width,
+        height: cur.height
+      });
+      baseContentBounds = { x: newX, y: cur.y, width: width, height: cur.height };
+      sidebarExtended = false;
+      utils.log('侧栏：收起，窗口还原');
+    }
   });
   // mainWindow在default/mini尺寸间切换时同时移动selectPartWindow
   ipc.on('main-window-resized', (ev, pos, size) => {
