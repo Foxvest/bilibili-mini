@@ -865,6 +865,16 @@ function initMouseStateDirtyCheck() {
   };
 
   setInterval(function() {
+    // 主窗口不可见（老板键隐藏 / 最小化）时绝不能弹侧栏：
+    // 此时 getPosition/getSize 仍返回原来的坐标，鼠标移到那个位置就会误触发
+    if( !mw.isVisible() || mw.isMinimized() ) {
+      if( lastStatus === 'IN' ) {
+        lastStatus = 'OUT';
+        ipc.send('sidebar-hide-now');
+      }
+      return;
+    }
+
     let mousePos = getMousePosition(),
       windowPos = mw.getPosition(),
       windowSize = mw.getSize();

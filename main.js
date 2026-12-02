@@ -122,11 +122,20 @@ function openMainWindow() {
   };
   mainWindow.on('move', followSidebar);
   mainWindow.on('resize', followSidebar);
-  // 最小化时侧栏跟随隐藏，还原时如果在固定模式则重新显示
-  mainWindow.on('minimize', () => {
-    sidebarWindow && !sidebarWindow.isDestroyed() && sidebarWindow.hide();
-  });
+  // 主窗口隐藏（老板键 Ctrl+E）或最小化时，侧栏必须跟着隐藏，
+  // 否则会孤零零留在桌面上；而且主窗口坐标不变，鼠标移到原位置还会误触发侧栏
+  const hideSidebarWithMain = () => {
+    clearTimeout(sidebarHideTimer);
+    if( sidebarWindow && !sidebarWindow.isDestroyed() ) {
+      sidebarWindow.hide();
+    }
+  };
+  mainWindow.on('minimize', hideSidebarWithMain);
+  mainWindow.on('hide', hideSidebarWithMain);
   mainWindow.on('restore', () => {
+    if( sidebarPinned ) showSidebar();
+  });
+  mainWindow.on('show', () => {
     if( sidebarPinned ) showSidebar();
   });
   mainWindow.on('closed', () => {
@@ -659,6 +668,14 @@ function initSidebarWindow() {
     if( show ) showSidebar(); else if( !sidebarPinned ) scheduleHideSidebar();
   });
 
+  // 主窗口被隐藏/最小化时立即收起侧栏（不走延迟，避免残留）
+  ipc.on('sidebar-hide-now', () => {
+    clearTimeout(sidebarHideTimer);
+    if( sidebarWindow && !sidebarWindow.isDestroyed() && !sidebarPinned ) {
+      sidebarWindow.hide();
+    }
+  });
+
   // 主窗口切换侧栏模式（left / bottom）
   ipc.on('sidebar-mode-changed', (ev, mode) => {
     applySidebarMode(mode);
@@ -717,6 +734,12 @@ function positionSidebar() {
 }
 
 function showSidebar() {
+  // 主窗口不可见（老板键隐藏 / 最小化）时绝不显示侧栏。
+  // 渲染进程的鼠标检测已经拦过一层，这里再兜一道底：
+  // 窗口隐藏后它的坐标不变，任何基于坐标的调用都可能误触发
+  if( !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized() ) {
+    return;
+  }
   if( !sidebarWindow || sidebarWindow.isDestroyed() ) createSidebarWindow();
   clearTimeout(sidebarHideTimer);
   positionSidebar();
