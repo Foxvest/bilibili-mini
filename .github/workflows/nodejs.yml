@@ -18,7 +18,10 @@ jobs:
           - os: windows-latest
             script: win64
           - os: macos-latest
-            script: mac
+            # 用 mac-ci：只出 zip，不生成 dmg。
+            # electron-builder 22.x 的 dmg 打包脚本调用 /usr/bin/python（Python 2），
+            # 新版 macOS 已移除该解释器，会报 "spawn /usr/bin/python ENOENT"
+            script: mac-ci
 
     steps:
       - name: Check out Git repository
@@ -46,8 +49,7 @@ jobs:
           name: build-${{ matrix.os }}
           path: |
             dist/*.exe
-            dist/*.dmg
-            dist/*.zip
+            dist/*-mac.zip
           if-no-files-found: ignore
 
       - name: Publish release
@@ -58,6 +60,6 @@ jobs:
         with:
           files: |
             dist/*.exe
-            dist/*.dmg
+            dist/*-mac.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

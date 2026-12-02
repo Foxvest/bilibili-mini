@@ -8,6 +8,7 @@
     "win64": "electron-builder --x64",
     "win32": "electron-builder --ia32",
     "mac": "electron-builder --mac",
+    "mac-ci": "electron-builder --mac zip",
     "linux": "electron-builder --linux appimage"
   },
   "devDependencies": {
