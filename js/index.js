@@ -62,10 +62,19 @@ var _history = {
       setTimeout(() => {
         // 期间用户又触发了别的跳转（意图地址变了），放弃本次校验
         if( normalizeUrl(_history.lastNavigatedUrl) !== normalizeUrl(url) ) return;
-        if( normalizeUrl(wv.getURL()) === normalizeUrl(url) ) return;
+        const cur = wv.getURL();
+        const target = normalizeUrl(url);
+        const now = normalizeUrl(cur);
+        if( now === target ) return;
+        // B站自己把地址「延伸」下去也算加载成功，例如：
+        //   /space?from=headline  →  /space/37592692?from=headline
+        //   /video/BVxxx         →  /video/BVxxx/?p=2
+        // 这种是正常的服务端/前端重定向，不是加载失败，不能重发否则会无限刷新
+        const base = target.split('?')[0];
+        if( now.split('?')[0].indexOf(base) === 0 ) return;
         // webview 还在加载中就再等一轮
         if( wv.isLoading() && n < 3 ) { verify(n + 1); return; }
-        utils.log(`导航校验：目标 ${url} 未生效（当前 ${wv.getURL()}），第 ${n + 1} 次重试`);
+        utils.log(`导航校验：目标 ${url} 未生效（当前 ${cur}），第 ${n + 1} 次重试`);
         _history.lastNavigatedUrl = url;
         wv.loadURL(url, { userAgent: ua });
         if( n < 3 ) verify(n + 1);
@@ -725,6 +734,11 @@ function initActionOnWebviewNavigate() {
   });
   // b站mobile版看起来是改用pushstate做单页应用了，没法从webview上监听到will-navigate事件了
   // 只能祭出古老的dirty check了
+  // 记录上一次观察到的「新地址」与连续命中次数：
+  // B站跳转过程中会出现中间态（/space → /space/123），中间态页面加载完成后它的 JS
+  // 还会继续跳。若一发现新地址就 go()，会打断这个跳转并造成停留在中间态或连续刷新，
+  // 所以要求同一个地址连续稳定 3 次（约 1.5s）才认为是用户真正到达的新页面
+  let pendingUrl = '', pendingHits = 0;
   setInterval(function() {
     // 程序自己刚发起过跳转时，webview 的 getURL 还要过一会儿才更新，
     // 这段时间里读到的是旧地址，会被误判成「用户点了新页面」而把跳转抢回原页面
@@ -732,16 +746,32 @@ function initActionOnWebviewNavigate() {
       return;
     }
     const nowUrl = wv.getURL();
-    // 用新url和history堆栈的最后一个记录作对比，如果不同就说明webview里加载了新页面
-    // lastLoadedUrl是为了防止在后退操作时，_history中的堆栈已经改变了，但是webview因为还没有加载完成，被dirtycheck检测到url和_history
-    // 的最后一条数据对不上，而再次调用_history.go方法造成无法后退的情况
-    // 比较时统一走 normalizeUrl，否则 B 站自己加的 vd_source 等统计参数会让两边永远不相等，
-    // 造成每 500ms 触发一次无意义的跳转，页面反复重载
-    if( normalizeUrl(nowUrl) != normalizeUrl(_history.stack[_history.pos]) &&
-        normalizeUrl(nowUrl) != normalizeUrl(_history.lastLoadedUrl) ) {
-      utils.log(`Dirty-check检测到Webview的url改变，目标: ${nowUrl}`);
-      _history.go(nowUrl);
+    if( !nowUrl ) return;
+    // 与历史栈一致说明没变化，重置待定状态
+    if( normalizeUrl(nowUrl) == normalizeUrl(_history.stack[_history.pos]) ||
+        normalizeUrl(nowUrl) == normalizeUrl(_history.lastLoadedUrl) ) {
+      pendingUrl = '';
+      pendingHits = 0;
+      return;
     }
+    // webview 仍在加载，等它稳定
+    if( wv.isLoading() ) {
+      return;
+    }
+    // 同一个新地址连续看到才处理
+    if( normalizeUrl(nowUrl) === normalizeUrl(pendingUrl) ) {
+      pendingHits++;
+    } else {
+      pendingUrl = nowUrl;
+      pendingHits = 1;
+    }
+    if( pendingHits < 3 ) {
+      return;
+    }
+    pendingUrl = '';
+    pendingHits = 0;
+    utils.log(`Dirty-check检测到Webview的url改变，目标: ${nowUrl}`);
+    _history.go(nowUrl);
   }, 500);
   // webview中点击target="_blank"的链接时在当前webview打开
   wv.addEventListener('new-window', function(e) {
