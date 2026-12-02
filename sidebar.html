@@ -117,44 +117,6 @@
 			box-shadow: 0 0 0 1px #f25d8e inset;
 			opacity: 1;
 		}
-		/* 倍速菜单：贴在侧栏内侧弹出 */
-		#speed-menu {
-			background: #f25d8e;
-			border-radius: 4px;
-			box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
-			display: none;
-			padding: 4px 0;
-			position: fixed;
-			width: 72px;
-			z-index: 20;
-			-webkit-app-region: no-drag;
-		}
-		body.mode-left #speed-menu {
-			left: 40px;
-			top: 90px;
-		}
-		body.mode-bottom #speed-menu {
-			bottom: 40px;
-			left: 10px;
-		}
-		#speed-menu.active {
-			display: block;
-		}
-		.speed-item {
-			color: #fb93ab;
-			cursor: pointer;
-			font-size: 12px;
-			line-height: 26px;
-			text-align: center;
-		}
-		.speed-item:hover {
-			background: #fb93ab;
-			color: #fff;
-		}
-		.speed-item.on {
-			color: #fff;
-			font-weight: bold;
-		}
 	</style>
 </head>
 <body class="mode-left">
@@ -173,12 +135,6 @@
 		<span class="btn" id="btn-about" title="关于">?</span>
 		<span class="btn" id="btn-pin" title="固定侧栏">📌</span>
 		<span class="btn" id="btn-close" title="退出">x</span>
-	</div>
-	<div id="speed-menu">
-		<div class="speed-item" data-speed="0.75">0.75x</div>
-		<div class="speed-item" data-speed="1">1x</div>
-		<div class="speed-item" data-speed="1.25">1.25x</div>
-		<div class="speed-item" data-speed="2">2x</div>
 	</div>
 	<script>
 		const ipc = require('electron').ipcRenderer;
@@ -207,33 +163,18 @@
 			}
 		});
 
-		// 倍速按钮：展开菜单
+		// 倍速按钮：点击循环切换档位
+		// 侧栏是独立窗口，且很窄（38px）或很矮（36px），下拉菜单必然被窗口边界裁剪，
+		// 所以不弹菜单，改为点击直接切到下一档：0.75 → 1 → 1.25 → 2 → 0.75 ...
+		const SPEEDS = [0.75, 1, 1.25, 2];
 		const speedBtn = document.getElementById('btn-speed');
-		const speedMenu = document.getElementById('speed-menu');
-		let hideTimer = null;
-		const showMenu = () => {
-			if( speedBtn.hasAttribute('disabled') ) return;
-			clearTimeout(hideTimer);
-			speedMenu.classList.add('active');
-		};
-		const hideMenuSoon = () => {
-			clearTimeout(hideTimer);
-			hideTimer = setTimeout(() => speedMenu.classList.remove('active'), 220);
-		};
-		speedBtn.addEventListener('mouseenter', showMenu);
-		speedBtn.addEventListener('mouseleave', hideMenuSoon);
+		let currentSpeed = 1;
 		speedBtn.addEventListener('click', () => {
-			speedMenu.classList.contains('active') ? speedMenu.classList.remove('active') : showMenu();
-		});
-		speedMenu.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-		speedMenu.addEventListener('mouseleave', hideMenuSoon);
-		speedMenu.querySelectorAll('.speed-item').forEach(item => {
-			item.addEventListener('click', () => {
-				const s = parseFloat(item.getAttribute('data-speed'));
-				ipc.send('sidebar-set-speed', s);
-				setSpeed(s);
-				speedMenu.classList.remove('active');
-			});
+			if( speedBtn.hasAttribute('disabled') ) return;
+			const idx = SPEEDS.findIndex(s => Math.abs(s - currentSpeed) < 0.01);
+			const next = SPEEDS[(idx + 1) % SPEEDS.length];
+			ipc.send('sidebar-set-speed', next);
+			setSpeed(next);
 		});
 
 		// 固定按钮：切换常驻
@@ -255,15 +196,11 @@
 		});
 		ipc.on('sidebar-mode', (ev, mode) => {
 			document.body.className = 'mode-' + mode;
-			speedMenu.classList.remove('active');
 		});
 
 		function setSpeed(s) {
-			const txt = (Math.round(s * 100) / 100) + 'x';
-			speedBtn.textContent = txt;
-			speedMenu.querySelectorAll('.speed-item').forEach(item => {
-				item.classList.toggle('on', parseFloat(item.getAttribute('data-speed')) === s);
-			});
+			currentSpeed = s;
+			speedBtn.textContent = (Math.round(s * 100) / 100) + 'x';
 		}
 	</script>
 </body>
