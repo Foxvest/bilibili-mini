@@ -709,6 +709,8 @@ function initActionOnWebviewNavigate() {
     if( speedPageOk ) {
       wv.send('set-speed', 1);
     }
+    // 同步按钮状态给独立侧栏窗口
+    syncSidebarState();
     ipc.send('url-changed', url);
   });
   wv.addEventListener('will-navigate', function(e) {
@@ -802,71 +804,50 @@ function initActionOnBossButtonPressed() {
 
 // windows下frameless window没法正确检测到mouseout事件，只能根据光标位置做个dirtyCheck了
 function initMouseStateDirtyCheck() {
-  // 侧栏从窗口左侧向外伸出：鼠标进入左边缘感应区时让主进程把窗口向左加宽 38px，
-  // 网页内容在屏幕上的位置保持不变；移开后窗口还原，侧栏随之移出视区。
+  // 侧栏是独立窗口（在主窗口外侧），这里只负责：
+  //   1. 鼠标移入主窗口边缘（左/下）时让侧栏窗口显示
+  //   2. 鼠标离开后通知侧栏窗口隐藏
+  // 侧栏窗口尺寸不计入主窗口，网页区域完全不受影响。
   var getMousePosition = remote.screen.getCursorScreenPoint,
     mw = remote.getCurrentWindow(),
     lastStatus = 'OUT';
 
-  // 侧栏模式：'left' 竖排在左（默认，适合竖版视频/普通页面）
-  //           'bottom' 横排在底（横版视频窗口很矮，竖排放不下）
+  // 侧栏模式：'left' 竖排在左，'bottom' 横排在底（横版视频用）
   let sidebarMode = 'left';
 
-  const setSidebar = (show) => {
-    if( show ) {
-      ipc.send('sidebar-extend', sidebarMode);
-      document.body.classList.add('sidebar-open');
-    } else {
-      ipc.send('sidebar-extend', false);
-      document.body.classList.remove('sidebar-open');
-      // 侧栏收起时关掉倍速菜单，避免菜单悬空
-      if( v && v.speedMenuShow ) v.speedMenuShow = false;
-    }
-  };
-
-  // 由外部（视频形状适配）调用，切换侧栏位置
   window.__setSidebarMode = (mode) => {
     if( mode !== 'left' && mode !== 'bottom' ) return;
     if( sidebarMode === mode ) return;
-    const wasOpen = lastStatus === 'IN';
-    // 先收起，换模式，再按需重新展开，避免窗口尺寸错乱
-    if( wasOpen ) setSidebar(false);
     sidebarMode = mode;
-    document.body.setAttribute('data-sidebar-mode', mode);
+    ipc.send('sidebar-mode-changed', mode);
     utils.log(`侧栏：切换为${mode === 'bottom' ? '底部横排' : '左侧竖排'}`);
-    if( wasOpen ) {
-      setTimeout(() => setSidebar(true), 150);
-    }
   };
-  document.body.setAttribute('data-sidebar-mode', sidebarMode);
 
   setInterval(function() {
     let mousePos = getMousePosition(),
       windowPos = mw.getPosition(),
       windowSize = mw.getSize();
 
-    // 感应区：左模式检测左边缘，底部模式检测下边缘。
-    // 展开后把感应区放宽到侧栏尺寸，鼠标停在按钮上不会因为轻微抖动就收回去
+    // 感应区：左模式检测左边缘 6px；底部模式检测下边缘 6px
     let inside;
     if( sidebarMode === 'bottom' ) {
-      const triggerH = lastStatus === 'IN' ? 42 : 6;
       inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + windowSize[0] &&
-               mousePos.y > windowPos[1] + windowSize[1] - triggerH &&
+               mousePos.y > windowPos[1] + windowSize[1] - 6 &&
                mousePos.y < windowPos[1] + windowSize[1];
     } else {
-      const triggerW = lastStatus === 'IN' ? 44 : 6;
-      inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + triggerW &&
+      inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + 6 &&
                mousePos.y > windowPos[1] && mousePos.y < windowPos[1] + windowSize[1];
     }
 
     if( inside ) {
       if( lastStatus === 'OUT' ) {
         lastStatus = 'IN';
-        setSidebar(true);
+        ipc.send('sidebar-toggle', true);
       }
     } else if( lastStatus === 'IN' ) {
       lastStatus = 'OUT';
-      setSidebar(false);
+      // 延迟隐藏由主进程处理（留出移入侧栏窗口的时间）
+      ipc.send('sidebar-toggle', false);
     }
   }, 120);
 }
@@ -956,7 +937,47 @@ window.addEventListener('DOMContentLoaded', function() {
   redirectOnSelectPart();
   logWebviewError();
   initHomeRefreshOnLaunch();
+  initSidebarActions();
 });
+
+// 接收独立侧栏窗口发来的按钮动作
+function initSidebarActions() {
+  ipc.on('sidebar-action', (ev, action) => {
+    utils.log(`侧栏：点击 ${action}`);
+    switch(action) {
+      case 'back':    v.naviBack(); break;
+      case 'forward': v.naviForward(); break;
+      case 'home':    v.naviGoHome(); break;
+      case 'reload':  v.naviReload(); break;
+      case 'danmaku': v.toggleDanmaku(); break;
+      case 'part':    v.toggleSelectPartWindow(); break;
+      case 'feed':    v.showFeed(); break;
+      case 'config':  v.toggleConfig(); break;
+      case 'about':   v.showAbout(); break;
+      case 'close':   v.turnOff(); break;
+    }
+  });
+  // 侧栏选倍速
+  ipc.on('sidebar-set-speed', (ev, speed) => {
+    if( v.disableSpeedButton ) return;
+    v.currentSpeed = speed;
+    utils.log(`侧栏：设置倍速 ${v.fmtSpeed(speed)}`);
+    wv.send('set-speed', speed);
+  });
+}
+
+// 把主窗口状态同步给侧栏窗口（按钮禁用态、倍速、前进后退可用性）
+function syncSidebarState() {
+  if( !v ) return;
+  ipc.send('sidebar-state', {
+    disableSpeed: v.disableSpeedButton,
+    disableDanmaku: v.disableDanmakuButton,
+    disablePart: v.disablePartButton,
+    canGoBack: v.naviCanGoBack,
+    canGoForward: v.naviCanGoForward,
+    speed: v.currentSpeed
+  });
+}
 
 window.onerror = function(err, f, line) {
   var id = f.split('/');

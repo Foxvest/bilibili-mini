@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="cn">
+<head>
+	<meta charset="UTF-8">
+	<title>bilimini sidebar</title>
+	<style>
+		html, body {
+			background: transparent;
+			font-family: 'PingFangSC-Regular', 'Microsoft Yahei';
+			margin: 0;
+			height: 100%;
+			overflow: hidden;
+			-webkit-user-select: none;
+		}
+		body {
+			background: #f25d8e;
+			box-sizing: border-box;
+			/* 侧栏窗口自身整体是拖拽区，按钮区域单独豁免 */
+			-webkit-app-region: drag;
+		}
+		/* 竖排模式 */
+		body.mode-left {
+			width: 38px;
+			padding: 4px 0;
+		}
+		body.mode-left #bar {
+			text-align: center;
+		}
+		body.mode-left .btn {
+			display: block;
+			margin: 0 auto 4px;
+		}
+		body.mode-left .sep {
+			background: rgba(255, 255, 255, .35);
+			height: 1px;
+			margin: 4px auto;
+			width: 20px;
+		}
+		/* 横排模式 */
+		body.mode-bottom {
+			width: 100%;
+			height: 36px;
+			padding: 0 6px;
+			box-sizing: border-box;
+		}
+		body.mode-bottom #bar {
+			line-height: 36px;
+			white-space: nowrap;
+			text-align: center;
+		}
+		body.mode-bottom .btn {
+			display: inline-block;
+			margin: 0 2px;
+			vertical-align: middle;
+		}
+		body.mode-bottom .sep {
+			display: inline-block;
+			background: rgba(255, 255, 255, .35);
+			height: 16px;
+			margin: 0 4px;
+			vertical-align: middle;
+			width: 1px;
+		}
+		#bar {
+			-webkit-app-region: no-drag;
+		}
+		.btn {
+			background: #fb93ab;
+			border-radius: 15px;
+			color: #f25d8e;
+			cursor: pointer;
+			font-size: 7px;
+			height: 15px;
+			line-height: 15px;
+			text-align: center;
+			transition: all .2s ease;
+			width: 15px;
+		}
+		.btn:hover {
+			background: #fff;
+		}
+		.btn[disabled] {
+			cursor: default;
+			opacity: .5;
+		}
+		.btn[disabled]:hover {
+			background: #fb93ab;
+		}
+		#btn-speed {
+			border-radius: 8px;
+			font-size: 10px;
+			padding: 0 4px;
+			width: auto;
+		}
+		#btn-danmaku, #btn-part {
+			font-size: 10px;
+			line-height: 14px;
+		}
+		#btn-about {
+			font-size: 12px;
+			line-height: 14px;
+		}
+		#btn-close {
+			font-size: 13px;
+			line-height: 12px;
+		}
+		/* 固定按钮：未固定半透明，固定后高亮 */
+		#btn-pin {
+			font-size: 9px;
+			opacity: .6;
+		}
+		#btn-pin:hover {
+			opacity: 1;
+		}
+		#btn-pin.pinned {
+			background: #fff;
+			box-shadow: 0 0 0 1px #f25d8e inset;
+			opacity: 1;
+		}
+		/* 倍速菜单：贴在侧栏内侧弹出 */
+		#speed-menu {
+			background: #f25d8e;
+			border-radius: 4px;
+			box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
+			display: none;
+			padding: 4px 0;
+			position: fixed;
+			width: 72px;
+			z-index: 20;
+			-webkit-app-region: no-drag;
+		}
+		body.mode-left #speed-menu {
+			left: 40px;
+			top: 90px;
+		}
+		body.mode-bottom #speed-menu {
+			bottom: 40px;
+			left: 10px;
+		}
+		#speed-menu.active {
+			display: block;
+		}
+		.speed-item {
+			color: #fb93ab;
+			cursor: pointer;
+			font-size: 12px;
+			line-height: 26px;
+			text-align: center;
+		}
+		.speed-item:hover {
+			background: #fb93ab;
+			color: #fff;
+		}
+		.speed-item.on {
+			color: #fff;
+			font-weight: bold;
+		}
+	</style>
+</head>
+<body class="mode-left">
+	<div id="bar">
+		<span class="btn" id="btn-back" title="后退">◀</span>
+		<span class="btn" id="btn-forward" title="前进">◀</span>
+		<span class="btn" id="btn-home" title="返回首页">⌂</span>
+		<span class="btn" id="btn-reload" title="刷新主页">↻</span>
+		<span class="sep"></span>
+		<span class="btn" id="btn-speed" title="倍速播放">1x</span>
+		<span class="btn" id="btn-danmaku" title="开/关弹幕">弹</span>
+		<span class="btn" id="btn-part" title="分P列表">P</span>
+		<span class="btn" id="btn-feed" title="动态">◈</span>
+		<span class="sep"></span>
+		<span class="btn" id="btn-config" title="设置">⚙</span>
+		<span class="btn" id="btn-about" title="关于">?</span>
+		<span class="btn" id="btn-pin" title="固定侧栏">📌</span>
+		<span class="btn" id="btn-close" title="退出">x</span>
+	</div>
+	<div id="speed-menu">
+		<div class="speed-item" data-speed="0.75">0.75x</div>
+		<div class="speed-item" data-speed="1">1x</div>
+		<div class="speed-item" data-speed="1.25">1.25x</div>
+		<div class="speed-item" data-speed="2">2x</div>
+	</div>
+	<script>
+		const ipc = require('electron').ipcRenderer;
+		let pinned = false;
+
+		// 点击按钮 → 通知主进程转发给主窗口处理
+		const actions = {
+			'btn-back': 'back',
+			'btn-forward': 'forward',
+			'btn-home': 'home',
+			'btn-reload': 'reload',
+			'btn-danmaku': 'danmaku',
+			'btn-part': 'part',
+			'btn-feed': 'feed',
+			'btn-config': 'config',
+			'btn-about': 'about',
+			'btn-close': 'close'
+		};
+		Object.keys(actions).forEach(id => {
+			const el = document.getElementById(id);
+			if( el ) {
+				el.addEventListener('click', () => {
+					if( el.hasAttribute('disabled') ) return;
+					ipc.send('sidebar-action', actions[id]);
+				});
+			}
+		});
+
+		// 倍速按钮：展开菜单
+		const speedBtn = document.getElementById('btn-speed');
+		const speedMenu = document.getElementById('speed-menu');
+		let hideTimer = null;
+		const showMenu = () => {
+			if( speedBtn.hasAttribute('disabled') ) return;
+			clearTimeout(hideTimer);
+			speedMenu.classList.add('active');
+		};
+		const hideMenuSoon = () => {
+			clearTimeout(hideTimer);
+			hideTimer = setTimeout(() => speedMenu.classList.remove('active'), 220);
+		};
+		speedBtn.addEventListener('mouseenter', showMenu);
+		speedBtn.addEventListener('mouseleave', hideMenuSoon);
+		speedBtn.addEventListener('click', () => {
+			speedMenu.classList.contains('active') ? speedMenu.classList.remove('active') : showMenu();
+		});
+		speedMenu.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+		speedMenu.addEventListener('mouseleave', hideMenuSoon);
+		speedMenu.querySelectorAll('.speed-item').forEach(item => {
+			item.addEventListener('click', () => {
+				const s = parseFloat(item.getAttribute('data-speed'));
+				ipc.send('sidebar-set-speed', s);
+				setSpeed(s);
+				speedMenu.classList.remove('active');
+			});
+		});
+
+		// 固定按钮：切换常驻
+		const pinBtn = document.getElementById('btn-pin');
+		pinBtn.addEventListener('click', () => {
+			pinned = !pinned;
+			pinBtn.classList.toggle('pinned', pinned);
+			ipc.send('sidebar-pin', pinned);
+		});
+
+		// 主进程推送状态
+		ipc.on('sidebar-state', (ev, s) => {
+			if( typeof s.disableSpeed === 'boolean' ) speedBtn.toggleAttribute('disabled', s.disableSpeed);
+			if( typeof s.disableDanmaku === 'boolean' ) document.getElementById('btn-danmaku').toggleAttribute('disabled', s.disableDanmaku);
+			if( typeof s.disablePart === 'boolean' ) document.getElementById('btn-part').toggleAttribute('disabled', s.disablePart);
+			if( typeof s.canGoBack === 'boolean' ) document.getElementById('btn-back').toggleAttribute('disabled', !s.canGoBack);
+			if( typeof s.canGoForward === 'boolean' ) document.getElementById('btn-forward').toggleAttribute('disabled', !s.canGoForward);
+			if( typeof s.speed === 'number' ) setSpeed(s.speed);
+		});
+		ipc.on('sidebar-mode', (ev, mode) => {
+			document.body.className = 'mode-' + mode;
+			speedMenu.classList.remove('active');
+		});
+
+		function setSpeed(s) {
+			const txt = (Math.round(s * 100) / 100) + 'x';
+			speedBtn.textContent = txt;
+			speedMenu.querySelectorAll('.speed-item').forEach(item => {
+				item.classList.toggle('on', parseFloat(item.getAttribute('data-speed')) === s);
+			});
+		}
+	</script>
+</body>
+</html>

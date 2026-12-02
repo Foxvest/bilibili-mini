@@ -108,6 +108,27 @@ function openMainWindow() {
   mainWindow = new electron.BrowserWindow(windowParams);
   mainWindow.loadURL('file://' + __dirname + '/index.html');
   mainWindow.setAlwaysOnTop(true, 'torn-off-menu');
+  // 主窗口移动/缩放时，侧栏窗口同步跟随，两者始终贴合。
+  // move/resize 触发非常频繁，用 requestAnimationFrame 级别节流（16ms）避免卡顿
+  let followTimer = null;
+  const followSidebar = () => {
+    if( followTimer ) return;
+    followTimer = setTimeout(() => {
+      followTimer = null;
+      if( sidebarWindow && !sidebarWindow.isDestroyed() && sidebarWindow.isVisible() ) {
+        positionSidebar();
+      }
+    }, 16);
+  };
+  mainWindow.on('move', followSidebar);
+  mainWindow.on('resize', followSidebar);
+  // 最小化时侧栏跟随隐藏，还原时如果在固定模式则重新显示
+  mainWindow.on('minimize', () => {
+    sidebarWindow && !sidebarWindow.isDestroyed() && sidebarWindow.hide();
+  });
+  mainWindow.on('restore', () => {
+    if( sidebarPinned ) showSidebar();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
     utils.log('主窗口：已关闭');
@@ -251,6 +272,10 @@ function initExchangeMessageForRenderers() {
   ipc.on('set-opacity', () => {
     const opacity = utils.config.get('opacity');
     mainWindow && mainWindow.setOpacity(Number(opacity));
+    // 侧栏窗口跟随同一透明度，避免出现一个透明一个不透明
+    if( sidebarWindow && !sidebarWindow.isDestroyed() ) {
+      sidebarWindow.setOpacity(Number(opacity));
+    }
   });
 }
 
@@ -410,6 +435,7 @@ function init() {
   initMainWindow();
   initSelectPartWindow();
   initConfigWindow();
+  initSidebarWindow();
   initActionOnMessage();
   setProxy();
   initExchangeMessageForRenderers();
@@ -521,6 +547,8 @@ function bindGlobalShortcut(isUpdate) {
         mainWindow.webContents.send('hide-hide-hide');
         selectPartWindow && selectPartWindow.isVisible() && selectPartWindow.hide();
         configWindow && configWindow.isVisible() && configWindow.hide();
+        // 老板键隐藏时侧栏一并隐藏，否则会孤零零留在桌面上
+        sidebarWindow && !sidebarWindow.isDestroyed() && sidebarWindow.hide();
       } else {
         mainWindow.showInactive();
       }
@@ -551,4 +579,181 @@ function initGlobalShortcut() {
     bindGlobalShortcut(true);
   });
   bindGlobalShortcut();
+}
+// ===== 独立侧栏窗口 =====
+// 侧栏是一个独立的无边框窗口，贴在主窗口外侧（左或下），
+// 它的尺寸不计入主窗口，网页区域完全不受影响。
+var sidebarWindow = null;
+var sidebarPinned = false;              // 固定后常驻
+var sidebarMode = 'left';               // 'left' 竖排在主窗口左侧 | 'bottom' 横排在其下方
+var SIDEBAR_LEFT_W = 38;
+var SIDEBAR_BOTTOM_H = 36;
+var sidebarHideTimer = null;
+
+function createSidebarWindow() {
+  const workArea = electron.screen.getPrimaryDisplay().workAreaSize;
+  sidebarWindow = new electron.BrowserWindow({
+    width: SIDEBAR_LEFT_W,
+    height: Math.max(SIDEBAR_BOTTOM_H, 200),
+    frame: false,
+    show: false,
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    transparent: true,
+    hasShadow: false,
+    webPreferences: {
+      nodeIntegration: true,
+      enableRemoteModule: true
+    }
+  });
+  sidebarWindow.loadURL('file://' + __dirname + '/sidebar.html');
+  sidebarWindow.setAlwaysOnTop(true, 'torn-off-menu');
+  // 应用与主窗口相同的透明度设置
+  const opacity = Number(utils.config.get('opacity'));
+  if( opacity < 1 ) {
+    try { sidebarWindow.setOpacity(opacity); } catch(e) {}
+  }
+  // 侧栏失去焦点时不自动隐藏（固定模式下要常驻）
+  sidebarWindow.on('blur', () => {
+    if( !sidebarPinned ) scheduleHideSidebar();
+  });
+  sidebarWindow.on('closed', () => {
+    sidebarWindow = null;
+  });
+}
+
+function initSidebarWindow() {
+  createSidebarWindow();
+
+  // 侧栏里的按钮点击 → 转发给主窗口处理
+  ipc.on('sidebar-action', (ev, action) => {
+    if( !mainWindow || mainWindow.isDestroyed() ) return;
+    mainWindow.webContents.send('sidebar-action', action);
+    // 非固定模式下，点击动作后收起侧栏
+    if( !sidebarPinned && action !== 'about' && action !== 'config' ) {
+      scheduleHideSidebar(400);
+    }
+  });
+
+  // 侧栏倍速选择
+  ipc.on('sidebar-set-speed', (ev, speed) => {
+    if( mainWindow && !mainWindow.isDestroyed() ) {
+      mainWindow.webContents.send('sidebar-set-speed', speed);
+    }
+  });
+
+  // 固定/解锁
+  ipc.on('sidebar-pin', (ev, pinned) => {
+    sidebarPinned = !!pinned;
+    utils.log(`侧栏：${sidebarPinned ? '已固定常驻' : '已解锁'}`);
+    if( sidebarPinned ) {
+      showSidebar();
+    }
+  });
+
+  // 主窗口请求显示/隐藏侧栏
+  ipc.on('sidebar-toggle', (ev, show) => {
+    if( show ) showSidebar(); else if( !sidebarPinned ) scheduleHideSidebar(400);
+  });
+
+  // 主窗口切换侧栏模式（left / bottom）
+  ipc.on('sidebar-mode-changed', (ev, mode) => {
+    applySidebarMode(mode);
+  });
+
+  // 主窗口推送状态（按钮禁用态、倍速等）
+  ipc.on('sidebar-state', (ev, state) => {
+    if( sidebarWindow && !sidebarWindow.isDestroyed() ) {
+      sidebarWindow.webContents.send('sidebar-state', state);
+    }
+  });
+
+  // 主窗口尺寸/位置变化时重新贴合
+  ipc.on('sidebar-reposition', () => {
+    if( sidebarWindow && sidebarWindow.isVisible() ) {
+      positionSidebar();
+    }
+  });
+}
+
+// 计算并设置侧栏窗口位置：紧贴主窗口外侧
+function positionSidebar() {
+  if( !sidebarWindow || sidebarWindow.isDestroyed() || !mainWindow || mainWindow.isDestroyed() ) return;
+  const b = mainWindow.getBounds();
+  const display = electron.screen.getDisplayMatching(b);
+  const wa = display.workArea;
+
+  let target;
+  if( sidebarMode === 'bottom' ) {
+    // 贴在主窗口正下方
+    target = {
+      x: b.x,
+      y: b.y + b.height,
+      width: b.width,
+      height: SIDEBAR_BOTTOM_H
+    };
+  } else {
+    // 贴在主窗口左侧。主窗口左边没空间时改到右侧
+    let x = b.x - SIDEBAR_LEFT_W;
+    if( x < wa.x ) {
+      x = b.x + b.width;   // 左侧放不下就贴右边
+    }
+    target = {
+      x: x,
+      y: b.y,
+      width: SIDEBAR_LEFT_W,
+      height: b.height
+    };
+  }
+
+  // 侧栏窗口创建时是 resizable:false，Windows 下 setBounds 会忽略尺寸变化。
+  // 每次定位时临时放开 resizable，设置完再锁回去
+  try { sidebarWindow.setResizable(true); } catch(e) {}
+  sidebarWindow.setBounds(target);
+  try { sidebarWindow.setResizable(false); } catch(e) {}
+}
+
+function showSidebar() {
+  if( !sidebarWindow || sidebarWindow.isDestroyed() ) createSidebarWindow();
+  clearTimeout(sidebarHideTimer);
+  positionSidebar();
+  sidebarWindow.showInactive();
+}
+
+function hideSidebar() {
+  if( !sidebarWindow || sidebarWindow.isDestroyed() ) return;
+  if( sidebarPinned ) return;   // 固定时不隐藏
+  sidebarWindow.hide();
+}
+
+function scheduleHideSidebar(delay) {
+  clearTimeout(sidebarHideTimer);
+  sidebarHideTimer = setTimeout(() => {
+    hideSidebar();
+  }, delay || 600);
+}
+
+// 供渲染进程设置侧栏模式（left / bottom）
+function applySidebarMode(mode) {
+  if( mode !== 'left' && mode !== 'bottom' ) return;
+  if( sidebarMode === mode ) return;
+  sidebarMode = mode;
+  if( sidebarWindow && !sidebarWindow.isDestroyed() ) {
+    sidebarWindow.webContents.send('sidebar-mode', mode);
+  }
+  utils.log(`侧栏：模式切换为 ${mode}`);
+  // 两种模式的窗口尺寸差异很大（38×高 vs 宽×36），
+  // resizable:false 会让 setBounds 忽略尺寸变化，临时放开再设置
+  if( sidebarWindow && !sidebarWindow.isDestroyed() && sidebarWindow.isVisible() ) {
+    try { sidebarWindow.setResizable(true); } catch(e) {}
+    positionSidebar();
+    setTimeout(() => {
+      if( sidebarWindow && !sidebarWindow.isDestroyed() ) {
+        try { sidebarWindow.setResizable(false); } catch(e) {}
+      }
+    }, 300);
+  }
 }
