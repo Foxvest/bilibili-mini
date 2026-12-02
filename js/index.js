@@ -303,6 +303,17 @@ const v = new Vue({
     speedMenuShow: false,
     disableSpeedButton: true
   },
+  // 状态变化时自动同步给独立侧栏窗口。
+  // 这些状态有一部分来自异步请求（分P 数据、番剧分P、前进后退可用性等），
+  // 只在 did-finish-load 里同步一次是不够的——那时数据还没回来，按钮会一直是禁用态
+  watch: {
+    disablePartButton() { syncSidebarState(); },
+    disableDanmakuButton() { syncSidebarState(); },
+    disableSpeedButton() { syncSidebarState(); },
+    currentSpeed() { syncSidebarState(); },
+    naviCanGoBack() { syncSidebarState(); },
+    naviCanGoForward() { syncSidebarState(); }
+  },
   methods: {
     // 倍速显示：0.75x / 1x / 1.25x / 2x
     fmtSpeed: function(s) {
