@@ -828,15 +828,25 @@ function initMouseStateDirtyCheck() {
       windowPos = mw.getPosition(),
       windowSize = mw.getSize();
 
-    // 感应区：左模式检测左边缘 6px；底部模式检测下边缘 6px
+    // 触发区参数（都比视觉边缘宽很多，方便鼠标扫过去就能触发）：
+    //   TRIGGER_SIDE  —— 主窗口内侧的感应边宽（左/下）
+    //   TRIGGER_OUT   —— 主窗口外侧的感应范围（侧栏弹出后鼠标移过去仍算在区域内）
+    const TRIGGER_SIDE = 24;
+    const TRIGGER_OUT = 60;
+
     let inside;
     if( sidebarMode === 'bottom' ) {
-      inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + windowSize[0] &&
-               mousePos.y > windowPos[1] + windowSize[1] - 6 &&
-               mousePos.y < windowPos[1] + windowSize[1];
+      // 底边：窗口下边缘上方 24px + 外侧 60px
+      inside = mousePos.x > windowPos[0] - TRIGGER_OUT &&
+               mousePos.x < windowPos[0] + windowSize[0] + TRIGGER_OUT &&
+               mousePos.y > windowPos[1] + windowSize[1] - TRIGGER_SIDE &&
+               mousePos.y < windowPos[1] + windowSize[1] + TRIGGER_OUT;
     } else {
-      inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + 6 &&
-               mousePos.y > windowPos[1] && mousePos.y < windowPos[1] + windowSize[1];
+      // 左边：窗口左边缘内侧 24px + 外侧 60px（覆盖弹出的侧栏窗口）
+      inside = mousePos.x > windowPos[0] - TRIGGER_OUT &&
+               mousePos.x < windowPos[0] + TRIGGER_SIDE &&
+               mousePos.y > windowPos[1] &&
+               mousePos.y < windowPos[1] + windowSize[1];
     }
 
     if( inside ) {
@@ -849,7 +859,7 @@ function initMouseStateDirtyCheck() {
       // 延迟隐藏由主进程处理（留出移入侧栏窗口的时间）
       ipc.send('sidebar-toggle', false);
     }
-  }, 120);
+  }, 100);
 }
 
 // 外链

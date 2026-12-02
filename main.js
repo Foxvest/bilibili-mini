@@ -634,7 +634,7 @@ function initSidebarWindow() {
     mainWindow.webContents.send('sidebar-action', action);
     // 非固定模式下，点击动作后收起侧栏
     if( !sidebarPinned && action !== 'about' && action !== 'config' ) {
-      scheduleHideSidebar(400);
+      scheduleHideSidebar();
     }
   });
 
@@ -656,7 +656,7 @@ function initSidebarWindow() {
 
   // 主窗口请求显示/隐藏侧栏
   ipc.on('sidebar-toggle', (ev, show) => {
-    if( show ) showSidebar(); else if( !sidebarPinned ) scheduleHideSidebar(400);
+    if( show ) showSidebar(); else if( !sidebarPinned ) scheduleHideSidebar();
   });
 
   // 主窗口切换侧栏模式（left / bottom）
@@ -726,14 +726,26 @@ function showSidebar() {
 function hideSidebar() {
   if( !sidebarWindow || sidebarWindow.isDestroyed() ) return;
   if( sidebarPinned ) return;   // 固定时不隐藏
+  // 鼠标此刻还停在侧栏窗口上 → 说明用户正在操作，不要隐藏，稍后再试
+  try {
+    const pt = electron.screen.getCursorScreenPoint();
+    const sb = sidebarWindow.getBounds();
+    if( pt.x >= sb.x && pt.x <= sb.x + sb.width &&
+        pt.y >= sb.y && pt.y <= sb.y + sb.height ) {
+      scheduleHideSidebar(600);
+      return;
+    }
+  } catch(e) {}
   sidebarWindow.hide();
 }
 
 function scheduleHideSidebar(delay) {
   clearTimeout(sidebarHideTimer);
+  // 默认给 1.5 秒缓冲：鼠标从主窗口边缘移到侧栏按钮上需要时间，
+  // 太快收起会导致根本点不到按钮
   sidebarHideTimer = setTimeout(() => {
     hideSidebar();
-  }, delay || 600);
+  }, delay || 1500);
 }
 
 // 供渲染进程设置侧栏模式（left / bottom）
