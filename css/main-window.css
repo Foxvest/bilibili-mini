@@ -20,12 +20,16 @@ body {
   right: 0;
   top: 0;
 }
-/* 侧栏伸出时，网页整体右移 38px 让出侧栏位置。
-   收起时窗口本身只有网页宽度，offset 归零，网页铺满窗口。 */
+/* 侧栏展开时，网页让出侧栏占用的空间。
+   左模式：网页右移 38px；底部模式：网页高度让出 36px。 */
 body.sidebar-open #wrapper {
   left: 38px;
 }
-/* 侧栏只在伸出时可见（收起时窗口边界已经把它裁掉了，这里再加一道保险） */
+body.sidebar-open[data-sidebar-mode="bottom"] #wrapper {
+  left: 0;
+  bottom: 36px;
+}
+/* 侧栏在两个模式下都只在展开时可见 */
 #sidebar {
   display: none;
 }
@@ -97,17 +101,68 @@ body.sidebar-open #sidebar {
 /* 左侧栏
    窗口向左伸出 38px 时，这块区域就是侧栏；收起时窗口缩回，侧栏随之移出可视区。
    网页内容始终在窗口右侧，位置不受侧栏影响。 */
+/* 左侧栏 / 底部横条
+   卧式布局由 body 上的 data-sidebar-mode 决定：
+   - left（默认）：窗口向左伸出，竖排按钮在左侧
+   - bottom：窗口向下伸出，横排按钮在底部（横版视频窗口很矮时用） */
 #sidebar {
   background: #f25d8e;
   box-sizing: border-box;
   left: 0;
-  padding: 6px 0;
+  padding: 4px 0;
   position: fixed;
   top: 0;
   height: 100%;
   width: 38px;
   z-index: 11;
   -webkit-app-region: drag;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#sidebar::-webkit-scrollbar {
+  width: 0;
+  display: none;
+}
+/* 底部模式：横条占满宽度、高 36px，按钮横向排列 */
+body[data-sidebar-mode="bottom"] #sidebar {
+  bottom: 0;
+  top: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 36px;
+  padding: 0 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+}
+body[data-sidebar-mode="bottom"] #sidebar::-webkit-scrollbar {
+  height: 0;
+  width: 0;
+}
+body[data-sidebar-mode="bottom"] #sidebar-inner {
+  line-height: 36px;
+  white-space: nowrap;
+}
+/* 底部模式下按钮横向排列 */
+body[data-sidebar-mode="bottom"] #sidebar-inner .top-btn {
+  display: inline-block;
+  margin: 0 2px;
+  vertical-align: middle;
+}
+/* 底部模式下分别线改为竖线 */
+body[data-sidebar-mode="bottom"] .sidebar-sep {
+  display: inline-block;
+  height: 16px;
+  margin: 0 4px;
+  vertical-align: middle;
+  width: 1px;
+}
+/* 底部模式下倍速菜单向上弹 */
+body[data-sidebar-mode="bottom"] #speed-menu {
+  bottom: 38px;
+  left: 8px;
+  top: auto;
 }
 #sidebar-inner {
   -webkit-app-region: no-drag;
@@ -116,7 +171,7 @@ body.sidebar-open #sidebar {
 /* 竖排按钮：每个占一行，居中 */
 #sidebar-inner .top-btn {
   display: block;
-  margin: 0 auto 6px;
+  margin: 0 auto 4px;
 }
 #sidebar-inner #app-speed {
   border-radius: 8px;
@@ -129,10 +184,10 @@ body.sidebar-open #sidebar {
 .sidebar-sep {
   background: rgba(255, 255, 255, .35);
   height: 1px;
-  margin: 6px auto;
+  margin: 4px auto;
   width: 20px;
 }
-/* 左边缘感应区：透明细条，鼠标进入时让窗口左伸 */
+/* 感应区：左模式为左边缘细条，底部模式为底边缘细条 */
 #sidebar-trigger {
   height: 100%;
   left: 0;
@@ -140,6 +195,14 @@ body.sidebar-open #sidebar {
   top: 0;
   width: 5px;
   z-index: 10;
+}
+body[data-sidebar-mode="bottom"] #sidebar-trigger {
+  bottom: 0;
+  top: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 5px;
 }
 /* 倍速菜单：从侧栏右侧展开 */
 #speed-menu {
@@ -197,6 +260,10 @@ body.sidebar-open #dragzone {
   /* 侧栏展开时，拖拽条从侧栏右缘开始，覆盖网页区域顶部 */
   left: 38px;
   right: 0;
+}
+/* 底部模式下侧栏在下方，拖拽条保持全宽 */
+body.sidebar-open[data-sidebar-mode="bottom"] #dragzone {
+  left: 0;
 }
 .top-btn {
   background: #fb93ab;

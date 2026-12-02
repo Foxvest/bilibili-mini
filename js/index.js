@@ -604,6 +604,11 @@ function fitWindowToVideoShape(videoW, videoH) {
     });
     currentVideoShape = shapeKey;
     lastFitSize = [width, height];
+    // 侧栏位置跟随视频方向：竖版视频窗口高，侧栏竖排在左；
+    // 横版视频窗口很矮，竖排放不下，改为底部横排
+    if( window.__setSidebarMode ) {
+      window.__setSidebarMode(isVertical ? 'left' : 'bottom');
+    }
     utils.log(`视频形状适配：${isVertical ? '竖版' : '横版'} ${videoW}x${videoH}（比例 ${ratio.toFixed(2)}）→ 窗口 ${width}x${height}`);
     // 改窗口尺寸会让 B 站播放器重排并退出网页全屏，稍等布局稳定后让注入脚本重新确认一次全屏
     setTimeout(() => {
@@ -690,9 +695,10 @@ function initActionOnWebviewNavigate() {
     } else if( url.indexOf('bangumi/play/') > -1 ) {
       getPartOfBangumi(url);
     } else {
-      // 离开播放页，重置形状记录
+      // 离开播放页，重置形状记录，侧栏回到左侧竖排
       currentVideoShape = null;
       lastFitSize = null;
+      if( window.__setSidebarMode ) window.__setSidebarMode('left');
     }
     // 倍速按钮只在视频/番剧页可用；不跨视频记忆，每个视频都重置为 1.0
     // （同时覆盖 B 站播放器自己的倍速记忆，保证「换视频就要重选」）
@@ -802,9 +808,13 @@ function initMouseStateDirtyCheck() {
     mw = remote.getCurrentWindow(),
     lastStatus = 'OUT';
 
+  // 侧栏模式：'left' 竖排在左（默认，适合竖版视频/普通页面）
+  //           'bottom' 横排在底（横版视频窗口很矮，竖排放不下）
+  let sidebarMode = 'left';
+
   const setSidebar = (show) => {
     if( show ) {
-      ipc.send('sidebar-extend', true);
+      ipc.send('sidebar-extend', sidebarMode);
       document.body.classList.add('sidebar-open');
     } else {
       ipc.send('sidebar-extend', false);
@@ -814,19 +824,42 @@ function initMouseStateDirtyCheck() {
     }
   };
 
+  // 由外部（视频形状适配）调用，切换侧栏位置
+  window.__setSidebarMode = (mode) => {
+    if( mode !== 'left' && mode !== 'bottom' ) return;
+    if( sidebarMode === mode ) return;
+    const wasOpen = lastStatus === 'IN';
+    // 先收起，换模式，再按需重新展开，避免窗口尺寸错乱
+    if( wasOpen ) setSidebar(false);
+    sidebarMode = mode;
+    document.body.setAttribute('data-sidebar-mode', mode);
+    utils.log(`侧栏：切换为${mode === 'bottom' ? '底部横排' : '左侧竖排'}`);
+    if( wasOpen ) {
+      setTimeout(() => setSidebar(true), 150);
+    }
+  };
+  document.body.setAttribute('data-sidebar-mode', sidebarMode);
+
   setInterval(function() {
     let mousePos = getMousePosition(),
       windowPos = mw.getPosition(),
       windowSize = mw.getSize();
 
-    // 感应区宽度：收起时窗口左边缘 6px；展开后放宽到侧栏宽度 + 余量，
-    // 这样鼠标停在侧栏按钮上不会因为轻微抖动就收回去
-    const triggerWidth = lastStatus === 'IN' ? 44 : 6;
+    // 感应区：左模式检测左边缘，底部模式检测下边缘。
+    // 展开后把感应区放宽到侧栏尺寸，鼠标停在按钮上不会因为轻微抖动就收回去
+    let inside;
+    if( sidebarMode === 'bottom' ) {
+      const triggerH = lastStatus === 'IN' ? 42 : 6;
+      inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + windowSize[0] &&
+               mousePos.y > windowPos[1] + windowSize[1] - triggerH &&
+               mousePos.y < windowPos[1] + windowSize[1];
+    } else {
+      const triggerW = lastStatus === 'IN' ? 44 : 6;
+      inside = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + triggerW &&
+               mousePos.y > windowPos[1] && mousePos.y < windowPos[1] + windowSize[1];
+    }
 
-    const insideX = mousePos.x > windowPos[0] && mousePos.x < windowPos[0] + triggerWidth;
-    const insideY = mousePos.y > windowPos[1] && mousePos.y < windowPos[1] + windowSize[1];
-
-    if( insideX && insideY ) {
+    if( inside ) {
       if( lastStatus === 'OUT' ) {
         lastStatus = 'IN';
         setSidebar(true);
