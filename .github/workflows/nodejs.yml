@@ -1,34 +1,63 @@
 name: auto-build
 
-on: 
+on:
   push:
     tags:
       - v*
+  # 允许在 Actions 页面手动触发
+  workflow_dispatch:
 
 jobs:
-  release:
+  build:
     runs-on: ${{ matrix.os }}
-
     strategy:
+      # 一个平台失败不影响另一个继续构建
+      fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: windows-latest
+            script: win64
+          - os: macos-latest
+            script: mac
 
     steps:
       - name: Check out Git repository
-        uses: actions/checkout@v1
+        uses: actions/checkout@v4
 
-      - name: Install Node.js, NPM and Yarn
-        uses: actions/setup-node@v1
+      - name: Install Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 10
+          # Node 10 已不可用（macOS arm64 没有该版本），改用当前 LTS
+          node-version: 20
 
-      - name: Build/release Electron app
-        uses: samuelmeuli/action-electron-builder@v1
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        # --publish never：构建阶段不发布，发布交给下面的 Release 步骤统一处理
+        run: npm run ${{ matrix.script }} -- --publish never
+        env:
+          # macOS 上跳过代码签名（CI 没有证书）
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
         with:
-          # GitHub token, automatically provided to the action
-          # (No need to define this secret in the repo settings)
-          github_token: ${{ secrets.github_token }}
+          name: build-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: ignore
 
-          # If the commit is tagged with a version (e.g. "v1.0.0"),
-          # release the app after building
-          release: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Publish release
+        # 只有推送 v* 标签时才发布；软失败不阻断流程（例如资产已存在）
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.exe
+            dist/*.dmg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
