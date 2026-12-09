@@ -703,6 +703,8 @@ function initActionOnWebviewNavigate() {
     }
     // 根据url格式判断是获取普通分p还是番剧分p
     const vid = utils.getVid(url);
+    // 是否切换到了另一个视频（用于判断要不要重置倍速）
+    let isNewVideo = false;
     if( vid ) {
       // 现在存在同一个视频自动跳下一p的可能，这时也会触发路由重新加载页面，但是这时不应该重新获取分p数据
       if (vid !== _lastVid) {
@@ -711,6 +713,7 @@ function initActionOnWebviewNavigate() {
         lastFitSize = null;
         getPartOfVideo(vid);
         _lastVid = vid;
+        isNewVideo = true;
       }
     } else if( url.indexOf('bangumi/play/') > -1 ) {
       getPartOfBangumi(url);
@@ -720,14 +723,19 @@ function initActionOnWebviewNavigate() {
       lastFitSize = null;
       if( window.__setSidebarMode ) window.__setSidebarMode('left');
     }
-    // 倍速按钮只在视频/番剧页可用；不跨视频记忆，每个视频都重置为 1.0
-    // （同时覆盖 B 站播放器自己的倍速记忆，保证「换视频就要重选」）
+    // 倍速按钮只在视频/番剧页可用。
+    // 只有在「换成另一个视频」时才重置为 1.0；同一视频内部切换分P（含自动连播到下一P）
+    // 必须保留用户选的倍速，否则看到一半跳到下一P就变回 1 倍速了
     const speedPageOk = url.indexOf('/video/') > -1 || url.indexOf('bangumi/play/') > -1;
     v.disableSpeedButton = !speedPageOk;
     v.speedMenuShow = false;
-    v.currentSpeed = 1;
+    if( isNewVideo ) {
+      v.currentSpeed = 1;
+    }
     if( speedPageOk ) {
-      wv.send('set-speed', 1);
+      // 切分P/换视频后播放器会重建 video 元素，把它设成当前的倍速
+      // （新视频为 1.0，同视频换P则沿用用户选的倍速）
+      wv.send('set-speed', v.currentSpeed);
     }
     // 同步按钮状态给独立侧栏窗口
     syncSidebarState();
@@ -781,6 +789,22 @@ function initActionOnWebviewNavigate() {
     }
     pendingUrl = '';
     pendingHits = 0;
+
+    // 同一个视频内部切换分P（含自动连播到下一P）时，B站已经用 SPA 方式换好了播放器，
+    // 这里万万不能再 loadURL 整页重载：整页请求 ?p=2 会被B站重定向回第一P，
+    // 表现为「看完了却跳回第一P」。只需把历史栈里的记录更新成新地址即可
+    const stackUrl = _history.stack[_history.pos] || '';
+    const nowVid = utils.getVid(nowUrl);
+    const stackVid = utils.getVid(stackUrl);
+    if( nowVid && stackVid && nowVid === stackVid ) {
+      utils.log(`Dirty-check：同一视频切换分P，仅更新历史记录 → ${nowUrl}`);
+      _history.replace(nowUrl);
+      _history.lastLoadedUrl = nowUrl;
+      _history.lastTarget = nowUrl;
+      ipc.send('url-changed', nowUrl);
+      return;
+    }
+
     utils.log(`Dirty-check检测到Webview的url改变，目标: ${nowUrl}`);
     _history.go(nowUrl);
   }, 500);
