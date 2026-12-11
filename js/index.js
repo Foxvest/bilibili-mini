@@ -1023,7 +1023,24 @@ window.addEventListener('DOMContentLoaded', function() {
   logWebviewError();
   initHomeRefreshOnLaunch();
   initSidebarActions();
+  initApplyOpacity();
 });
+
+// 把窗口透明度应用到网页内部。
+// 窗口级 setOpacity 对 GPU 加速的视频层无效（视频页上完全看不出变化），
+// 所以在网页里套一层 CSS opacity，让内容（包括视频）整体透明
+function initApplyOpacity() {
+  const apply = (opacity) => {
+    wv.send('apply-opacity', opacity);
+  };
+  ipc.on('apply-opacity', (ev, opacity) => {
+    apply(opacity);
+  });
+  // webview 每次加载完成后也要补一次（页面重载会丢失之前注入的样式）
+  wv.addEventListener('did-finish-load', () => {
+    setTimeout(() => apply(Number(utils.config.get('opacity'))), 300);
+  });
+}
 
 // 接收独立侧栏窗口发来的按钮动作
 function initSidebarActions() {

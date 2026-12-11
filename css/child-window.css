@@ -10,18 +10,20 @@ body {
   border-radius: 14px;
   color: #f25d8e;
   cursor: pointer;
-  display: inline-block;
+  display: block;
   font-size: 11px;
-  line-height: 13px;
-  vertical-align: middle;
-  margin-right: 2px;
+  line-height: 15px;
   text-align: center;
   transition: all .2s ease;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   position: absolute;
-  top: 10px;
-  right: 5px;
+  top: 8px;
+  right: 6px;
+  /* 关闭按钮必须在拖拽区之上、且不能参与拖拽，
+     否则标题栏的 -webkit-app-region: drag 会把点击吞掉（表现为点了没反应） */
+  z-index: 20;
+  -webkit-app-region: no-drag;
 }
 #close:hover {
   background: #fff;

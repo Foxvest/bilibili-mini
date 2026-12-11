@@ -7,7 +7,7 @@
 </head>
 <body>
 	<div id="wrapper">
-		<span id="close" @click="closeWindow">x</span>
+		<span id="close" title="关闭">x</span>
 		<div id="select-part" class="list">
 			<p class="list-title">视频分Part</p>
 			<div class="item part" :class="{'current-ep': index === currentPartId}" v-for="(title, index) in partList" :title="title" @click="selectPart(index)"><span v-show="index == currentPartId">● </span>{{ index + 1 }}) {{ title }}</div>
@@ -34,9 +34,6 @@
 				selectBangumiPart(part) {
 					this.currentPartId = part.epid;
 					ipc.send('select-bangumi-part', part);
-				},
-				closeWindow() {
-				  remote.getCurrentWindow().hide();
 				}
 			}
 		});
@@ -66,10 +63,17 @@
 			}
 		});
 
+		// 关闭按钮用原生事件绑定，不依赖 Vue 的 @click：
+		// 分P列表频繁重渲染时，Vue 的事件绑定在极端情况下可能失效，
+		// 原生绑定挂在元素本身，重渲染只要元素不被替换就一直有效
+		document.getElementById('close').addEventListener('click', () => {
+			try { remote.getCurrentWindow().hide(); } catch(e) {}
+		});
+
 		window.onerror = function(err, f, line) {
-      var id = f.split('/');
-      utils.error(`${id[id.length-1]} : Line ${line}\n> ${err}`);
-    }
+			// 这个子窗口没有引入 utils，直接输出到控制台即可
+			console.error(`selectP 报错 ${f}:${line} > ${err}`);
+		}
 	</script>
 </body>
 </html>

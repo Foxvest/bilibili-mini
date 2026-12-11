@@ -1,5 +1,37 @@
 const ipc = require('electron').ipcRenderer;
 
+// ===== 透明度应用 =====
+// 窗口级 setOpacity 对 GPU 加速的视频层无效（视频页上完全看不出变化），
+// 所以由宿主通知过来，在网页内部套一层 CSS opacity 让内容整体透明。
+// 用 <html> 上的类 + 内联样式，避免和B站自己的样式打架
+let opacityStyleEl = null;
+function applyPageOpacity(opacity) {
+  const v = Number(opacity);
+  if( !(v >= 0.1 && v <= 1) ) return;
+  if( v >= 1 ) {
+    // 完全不透明：清掉样式
+    if( opacityStyleEl ) {
+      opacityStyleEl.textContent = '';
+    }
+    return;
+  }
+  if( !opacityStyleEl ) {
+    opacityStyleEl = document.createElement('style');
+    opacityStyleEl.id = 'bilimini-opacity-style';
+    (document.head || document.documentElement).appendChild(opacityStyleEl);
+  }
+  // html 整体半透明 + 视频元素单独再设一次。
+  // 视频是 GPU 合成层，父元素的 opacity 在部分显卡/驱动下不一定会传递过去，
+  // 所以对 video 也显式设一遍，确保播放中调整透明度能立即可见
+  opacityStyleEl.textContent =
+    `html { opacity: ${v} !important; }\n` +
+    `video { opacity: ${v} !important; }`;
+}
+// 宿主通过 webview.send 发来透明度
+ipc.on('apply-opacity', (ev, opacity) => {
+  applyPageOpacity(opacity);
+});
+
 window.addEventListener('DOMContentLoaded', function() {
   // ===== 倍速控制（所有页面都注册监听，宿主会按页面类型决定是否启用） =====
   // 宿主顶栏选倍速后发 set-speed 过来，直接设 video.playbackRate。

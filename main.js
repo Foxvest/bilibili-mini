@@ -279,11 +279,17 @@ function initExchangeMessageForRenderers() {
   });
   // 设置主窗口透明度
   ipc.on('set-opacity', () => {
-    const opacity = utils.config.get('opacity');
-    mainWindow && mainWindow.setOpacity(Number(opacity));
+    const opacity = Number(utils.config.get('opacity'));
+    mainWindow && mainWindow.setOpacity(opacity);
     // 侧栏窗口跟随同一透明度，避免出现一个透明一个不透明
     if( sidebarWindow && !sidebarWindow.isDestroyed() ) {
-      sidebarWindow.setOpacity(Number(opacity));
+      sidebarWindow.setOpacity(opacity);
+    }
+    // 关键：窗口级 setOpacity 对硬件加速的视频层无效（视频用 GPU 独立合成，
+    // 表现为视频页里调透明度完全没变化）。这里额外通知网页在内部套一层 CSS opacity，
+    // 由页面自己把内容整体变透明，覆盖 GPU 视频层
+    if( mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents ) {
+      mainWindow.webContents.send('apply-opacity', opacity);
     }
   });
 }
