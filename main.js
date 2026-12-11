@@ -139,15 +139,32 @@ function openMainWindow() {
     if( sidebarPinned ) showSidebar();
   });
   mainWindow.on('closed', () => {
-    mainWindow = null;
+    // 注意：主窗口会因为「透明度在 1 与 <1 之间切换」被主动重建
+    // （openMainWindow 里先 close 旧的、再 new 新的）。
+    // 此时 closed 事件是异步触发的，可能晚于新窗口创建，
+    // 若无条件把 mainWindow 置 null，就会把刚建好的新窗口引用丢掉，
+    // 之后所有「主窗口操作」（含配置窗口的显示/关闭）全部失效。
+    // 所以只在「确实是最后一个窗口」时才置空并启动退出计时
+    const win = mainWindow;
     utils.log('主窗口：已关闭');
-    // 主窗口关闭后如果3s都没有重新创建，就认为程序是被不正常退出了（例如windows下直接alt+f4），关闭整个程序
-    if( platform != 'darwin' ) {
-      mainWindowIsClosed = setTimeout(() => {
-        utils.log('主窗口：关闭超过 3s 未重新创建，程序自动退出');
-        app.quit();
-      }, 3000);
-    }
+    // 用 setImmediate 等本轮创建逻辑跑完，再看引用是否已被新窗口替换
+    setImmediate(() => {
+      if( mainWindow && mainWindow !== win && !mainWindow.isDestroyed() ) {
+        // 已经被新窗口替换，不做任何清理
+        utils.log('主窗口：重建完成，跳过退出计时');
+        return;
+      }
+      mainWindow = null;
+      // 主窗口关闭后如果3s都没有重新创建，就认为程序是被不正常退出了（例如windows下直接alt+f4），关闭整个程序
+      if( platform != 'darwin' ) {
+        mainWindowIsClosed = setTimeout(() => {
+          // 再次确认期间没有新窗口建起来
+          if( mainWindow && !mainWindow.isDestroyed() ) return;
+          utils.log('主窗口：关闭超过 3s 未重新创建，程序自动退出');
+          app.quit();
+        }, 3000);
+      }
+    });
   });
   clearTimeout(mainWindowIsClosed);
   utils.log('主窗口：已创建');
@@ -605,11 +622,16 @@ var SIDEBAR_LEFT_W = 38;
 var SIDEBAR_BOTTOM_H = 36;
 var sidebarHideTimer = null;
 
+// 竖排时侧栏内容需要的最小高度（12 个按钮 + 2 条分隔线 + 内边距）。
+// 主窗口比这个还矮时，侧栏窗口保持这个高度，否则末尾的按钮（固定/退出）
+// 会被挤到窗口外，点不到——这正是「关闭按钮偶尔没反应」的原因
+var SIDEBAR_MIN_H = 260;
+
 function createSidebarWindow() {
   const workArea = electron.screen.getPrimaryDisplay().workAreaSize;
   sidebarWindow = new electron.BrowserWindow({
     width: SIDEBAR_LEFT_W,
-    height: Math.max(SIDEBAR_BOTTOM_H, 200),
+    height: SIDEBAR_MIN_H,
     frame: false,
     show: false,
     resizable: false,
@@ -724,11 +746,22 @@ function positionSidebar() {
     if( x < wa.x ) {
       x = b.x + b.width;   // 左侧放不下就贴右边
     }
+    // 高度取「主窗口高度」与「按钮所需最小高度」的较大值，
+    // 但不超过屏幕可用高度；主窗口很矮时侧栏会比窗口长，保证按钮都点得到
+    const height = Math.min(Math.max(b.height, SIDEBAR_MIN_H), wa.height);
+    // 超出主窗口的部分向上下均分，但保证不越过屏幕
+    let y = b.y;
+    if( height > b.height ) {
+      y = Math.max(wa.y, b.y - Math.floor((height - b.height) / 2));
+      if( y + height > wa.y + wa.height ) {
+        y = wa.y + wa.height - height;
+      }
+    }
     target = {
       x: x,
-      y: b.y,
+      y: y,
       width: SIDEBAR_LEFT_W,
-      height: b.height
+      height: height
     };
   }
 

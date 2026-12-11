@@ -36,12 +36,22 @@ body {
   font-weight: bold;
   margin: 5px;
   /* 无边框窗口需要拖拽区才能移动。
-     标题栏作为拖动把手，右侧留出关闭按钮的位置 */
+     标题栏作为拖动把手。
+     注意：padding 不会缩小元素的 hit 区域，只有 width/margin 会。
+     窗口宽 200px，关闭按钮在 right:6px、宽 15px（即 x≈179~194），
+     所以这里把宽度收到 150px（右边留 50px 空档），
+     确保拖拽区完全碰不到关闭按钮，否则系统会把点击吞掉
+     （表现为 x 悬停不亮、点了没反应） */
   -webkit-app-region: drag;
   -webkit-user-select: none;
   cursor: move;
-  padding-right: 22px;
+  width: 150px;
+  max-width: 150px;
+  box-sizing: border-box;
   line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* 关闭按钮必须豁免拖拽，否则点不到 */
 #close {

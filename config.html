@@ -7,7 +7,7 @@
 </head>
 <body>
   <div id="wrapper">
-    <span id="close" @click="closeWindow">x</span>
+    <span id="close" title="关闭">x</span>
     <div id="config-list" class="list">
       <!-- 不透明度 -->
       <p class="list-title">窗口不透明度</p>
@@ -66,9 +66,6 @@
         }
       },
       methods: {
-        closeWindow() {
-          remote.getCurrentWindow().hide();
-        },
         saveHideShortcut() {
           var lastShortcut = config.get('hideShortcut'),
               curShortcut = this.hideShortcut.split('+').map((c) => {
@@ -102,9 +99,15 @@
       }
     });
 
+    // 关闭按钮用原生事件绑定，不依赖 Vue 的 @click。
+    // 拖动透明度滑块会触发 Vue 重渲染（并可能重建主窗口），
+    // 极端情况下 Vue 的事件绑定会失效，表现为「点了 x 没反应」
+    document.getElementById('close').addEventListener('click', () => {
+      try { remote.getCurrentWindow().hide(); } catch(e) {}
+    });
+
     window.onerror = function(err, f, line) {
-      var id = f.split('/');
-      utils.error(`${id[id.length-1]} : Line ${line}\n> ${err}`);
+      console.error(`config 报错 ${f}:${line} > ${err}`);
     }
 
     if( !process.platform.indexOf('win') ) {

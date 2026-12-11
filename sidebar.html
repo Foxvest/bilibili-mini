@@ -17,24 +17,38 @@
 			box-sizing: border-box;
 			/* 侧栏窗口自身整体是拖拽区，按钮区域单独豁免 */
 			-webkit-app-region: drag;
+			display: flex;
+			overflow: hidden;
 		}
-		/* 竖排模式 */
+		/* 竖排模式：用 flex 纵向均分，窗口再矮也不会把末尾按钮挤出可视区 */
 		body.mode-left {
 			width: 38px;
-			padding: 4px 0;
+			padding: 3px 0;
+			flex-direction: column;
 		}
 		body.mode-left #bar {
-			text-align: center;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: flex-start;
+			width: 100%;
+			height: 100%;
+			overflow-y: auto;
+			overflow-x: hidden;
 		}
 		body.mode-left .btn {
 			display: block;
-			margin: 0 auto 4px;
+			flex: 0 0 auto;
+			margin-bottom: 3px;
 		}
+		/* 分隔线在矮窗口下自动收缩（可压缩到 0） */
 		body.mode-left .sep {
 			background: rgba(255, 255, 255, .35);
 			height: 1px;
-			margin: 4px auto;
+			margin: 3px auto;
 			width: 20px;
+			flex: 0 1 auto;
+			min-height: 0;
 		}
 		/* 横排模式 */
 		body.mode-bottom {
